@@ -69,6 +69,7 @@ class CtrlKeyboardService : InputMethodService() {
     private var field = 0 // 0 normal, 1 e-mail, 2 endereço web
     private var isPassword = false
     private var emojiCat = 0
+    private var selMode = false // modo Selecionar do painel de edição
 
     private var ctrl = false
     private var alt = false
@@ -173,6 +174,7 @@ class CtrlKeyboardService : InputMethodService() {
             ctrlLock = false
             altLock = false
             capsLock = false
+            selMode = false
             layer = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) "num" else "abc"
         }
         isPassword = (cls == InputType.TYPE_CLASS_TEXT &&
@@ -340,6 +342,7 @@ class CtrlKeyboardService : InputMethodService() {
 
     private fun goTo(l: String) {
         layer = l
+        selMode = false
         if (!capsLock) shift = false
         render()
     }
@@ -466,6 +469,18 @@ class CtrlKeyboardService : InputMethodService() {
             put(r, WRAP)
         }
 
+        fun hAdd(parent: LinearLayout, k: K, h: Int, w: Float) {
+            val lp = LinearLayout.LayoutParams(0, h, w)
+            lp.setMargins(dp(2), 0, dp(2), 0)
+            parent.addView(makeKey(k), lp)
+        }
+
+        fun vAdd(parent: LinearLayout, k: K, h: Int) {
+            val lp = LinearLayout.LayoutParams(MATCH, h)
+            if (parent.childCount > 0) lp.topMargin = dp(6)
+            parent.addView(makeKey(k), lp)
+        }
+
         // Linha de atalhos
         if (cfg.shortcuts) {
             row(listOf(
@@ -473,7 +488,8 @@ class CtrlKeyboardService : InputMethodService() {
                 shortcut("Ctrl+C", "copiar", KeyEvent.KEYCODE_C),
                 shortcut("Ctrl+V", "colar", KeyEvent.KEYCODE_V, onLong = { goTo("clip") }),
                 shortcut("Ctrl+X", "cortar", KeyEvent.KEYCODE_X),
-                shortcut("Ctrl+Z", "desfazer", KeyEvent.KEYCODE_Z)
+                shortcut("Ctrl+Z", "desfazer", KeyEvent.KEYCODE_Z),
+                K("Editar", SHORTCUT, 1f, sub = "texto", sp = 12f) { goTo(if (layer == "edit") "abc" else "edit") }
             ))
         }
 
@@ -539,7 +555,7 @@ class CtrlKeyboardService : InputMethodService() {
                     navKey("End", KeyEvent.KEYCODE_MOVE_END),
                     navKey("PgUp", KeyEvent.KEYCODE_PAGE_UP),
                     navKey("PgDn", KeyEvent.KEYCODE_PAGE_DOWN),
-                    navKey("Ins", KeyEvent.KEYCODE_INSERT),
+                    K("Editar", SHORTCUT, 1f, sub = "texto", sp = 12f) { goTo("edit") },
                     navKey("Del", KeyEvent.KEYCODE_FORWARD_DEL)
                 ))
                 row(listOf(
@@ -551,6 +567,60 @@ class CtrlKeyboardService : InputMethodService() {
                     K("📋", SPECIAL, 1f, sp = 16f) { goTo("clip") },
                     backKey()
                 ))
+            }
+            "edit" -> {
+                val gap = dp(6)
+                val tall = 3 * kh + 2 * gap
+
+                // área da esquerda: setas grandes, Selecionar e linha de baixo
+                val left = LinearLayout(this)
+                left.orientation = LinearLayout.VERTICAL
+
+                val top = LinearLayout(this)
+                top.orientation = LinearLayout.HORIZONTAL
+                top.isBaselineAligned = false
+                hAdd(top, editKey("←", KeyEvent.KEYCODE_DPAD_LEFT), tall, 1f)
+                val mid = LinearLayout(this)
+                mid.orientation = LinearLayout.VERTICAL
+                vAdd(mid, editKey("↑", KeyEvent.KEYCODE_DPAD_UP), kh)
+                vAdd(mid, K("Selecionar", if (selMode) ACCENT else SPECIAL, 1f, sp = 14f) {
+                    selMode = !selMode
+                    render()
+                }, kh)
+                vAdd(mid, editKey("↓", KeyEvent.KEYCODE_DPAD_DOWN), kh)
+                val mlp = LinearLayout.LayoutParams(0, tall, 1.2f)
+                mlp.setMargins(dp(2), 0, dp(2), 0)
+                top.addView(mid, mlp)
+                hAdd(top, editKey("→", KeyEvent.KEYCODE_DPAD_RIGHT), tall, 1f)
+                left.addView(top, LinearLayout.LayoutParams(MATCH, tall))
+
+                val bottom = LinearLayout(this)
+                bottom.orientation = LinearLayout.HORIZONTAL
+                bottom.isBaselineAligned = false
+                hAdd(bottom, layerKey("ABC", "abc"), kh, 1.2f)
+                hAdd(bottom, editKey("Home", KeyEvent.KEYCODE_MOVE_HOME, 13f), kh, 1f)
+                hAdd(bottom, editKey("End", KeyEvent.KEYCODE_MOVE_END, 13f), kh, 1f)
+                hAdd(bottom, backKey(), kh, 1.2f)
+                val blp = LinearLayout.LayoutParams(MATCH, kh)
+                blp.topMargin = gap
+                left.addView(bottom, blp)
+
+                // coluna da direita: Selecionar tudo, Recortar, Copiar e Colar
+                val right = LinearLayout(this)
+                right.orientation = LinearLayout.VERTICAL
+                vAdd(right, panelAction("Selecionar tudo", KeyEvent.KEYCODE_A), kh)
+                vAdd(right, panelAction("Recortar", KeyEvent.KEYCODE_X), kh)
+                vAdd(right, panelAction("Copiar", KeyEvent.KEYCODE_C), kh)
+                vAdd(right, panelAction("Colar", KeyEvent.KEYCODE_V), kh)
+
+                val outer = LinearLayout(this)
+                outer.orientation = LinearLayout.HORIZONTAL
+                outer.isBaselineAligned = false
+                outer.addView(left, LinearLayout.LayoutParams(0, MATCH, 3.4f))
+                val rlp = LinearLayout.LayoutParams(0, MATCH, 1.2f)
+                rlp.leftMargin = dp(4)
+                outer.addView(right, rlp)
+                put(outer, 4 * kh + 3 * gap)
             }
             "emoji" -> {
                 val sv = ScrollView(this)
@@ -668,6 +738,20 @@ class CtrlKeyboardService : InputMethodService() {
 
     private fun navKey(label: String, code: Int) =
         special(label, sp = 12f, repeat = true) { sendKey(code, metaState()) }
+
+    // Setas, Home e End do painel de edição: com "Selecionar" ligado, estendem a seleção
+    private fun editKey(label: String, code: Int, sp: Float = 28f) =
+        special(label, sp = sp, repeat = true) {
+            sendKey(code, metaState() or (if (selMode) KeyEvent.META_SHIFT_ON else 0))
+        }
+
+    private fun panelAction(label: String, code: Int) =
+        K(label, SHORTCUT, 1f, sp = 13f) {
+            sendKey(code, KeyEvent.META_CTRL_ON)
+            selMode = false
+            afterKey()
+            render()
+        }
 
     private fun emojiKey(e: String) = K(e, FLAT, 1f, sp = 22f) { typeChar(e) }
 
